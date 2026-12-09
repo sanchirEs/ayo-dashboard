@@ -6,7 +6,10 @@
  * at selling price. Opens on the branch's latest count day; ?countId= opens one count.
  *
  * The table header reads as the equation it checks:
- *   Эхний + Орлого − Зарлага + Ирсэн − Явсан ± Бусад = Систем,  Тоолсон − Систем = Зөрүү.
+ *   Эхний + Орлого − Зарлага + Ирсэн − Явсан ± Бусад = Систем,  Тоолсон − Систем = Зөрүү,
+ *   then after the scan:  Тоолсон (Систем until approved) + Ирсэн − Явсан − Зарлага ± Бусад = Одоо.
+ * A row whose item was transferred between the scan and the approval is flagged: the
+ * approval's correction was added on top of that transfer.
  * Inline px styles on purpose (Remos sets html{font-size:62.5%}).
  */
 
@@ -117,6 +120,15 @@ const FLOW = [
   { key: "other", label: "Бусад", op: "±", title: "Залруулга, сет угсралт" },
 ];
 const UNEXPLAINED = { key: "unexplained", label: "Тайлбаргүй", op: "±", title: "Хөдөлгөөнөөр тайлбарлагдахгүй өөрчлөлт" };
+// After the scan, up to now. Goods received ride with transfers in: both are stock that came in.
+const AFTER = [
+  { key: "in", label: "Ирсэн", op: "+", title: "Тоолсны дараа шилжиж ирсэн, орлогоор авсан", get: (a) => a.transferIn + a.received },
+  { key: "out", label: "Явсан", op: "−", title: "Тоолсны дараа өөр салбар руу шилжүүлсэн", get: (a) => a.transferOut },
+  { key: "sold", label: "Зарлага", op: "−", title: "Тоолсны дараах борлуулалт", get: (a) => a.sold },
+  { key: "other", label: "Бусад", op: "±", title: "Тоолсны дараах залруулга, сет (энэ тооллогын засвараас бусад)", get: (a) => a.other },
+];
+const NO_AFTER = { received: 0, sold: 0, transferIn: 0, transferOut: 0, other: 0 }; // an API from before this column
+const approved = (r) => r.countStatus === "APPROVED";
 
 const th = { padding: "8px 10px", color: C.muted, fontWeight: 600, fontSize: 13, border: "none", whiteSpace: "nowrap", background: "#fff" };
 const td = { padding: "10px", border: "none", borderBottom: `1px solid ${C.line}`, verticalAlign: "top", fontSize: 14, ...TAB };
@@ -131,7 +143,7 @@ function ReportTable({ rows, showUnexplained, busy }) {
   const groupBorder = `2px solid ${C.line}`;
   return (
     <div style={{ overflowX: "auto", border: `1px solid ${C.line}`, borderRadius: 8 }}>
-      <table style={{ width: "100%", minWidth: showUnexplained ? 1200 : 1110, borderCollapse: "separate", borderSpacing: 0, tableLayout: "fixed", border: "none" }}>
+      <table style={{ width: "100%", minWidth: showUnexplained ? 1590 : 1500, borderCollapse: "separate", borderSpacing: 0, tableLayout: "fixed", border: "none" }}>
         <colgroup>
           <col style={{ width: 240 }} />
           <col style={{ width: 80 }} />
@@ -140,6 +152,8 @@ function ReportTable({ rows, showUnexplained, busy }) {
           <col style={{ width: 82 }} />
           <col style={{ width: 76 }} />
           <col style={{ width: 124 }} />
+          {AFTER.map((c) => <col key={c.key} style={{ width: 74 }} />)}
+          <col style={{ width: 80 }} />
         </colgroup>
         <thead>
           <tr>
@@ -149,6 +163,7 @@ function ReportTable({ rows, showUnexplained, busy }) {
               Системийн тоо хэрхэн гарсан
             </th>
             <th style={{ ...th, ...right, color: C.text, borderBottom: groupBorder, borderLeft: groupBorder }} colSpan={3}>Тооллого</th>
+            <th style={{ ...th, ...right, color: C.text, borderBottom: groupBorder, borderLeft: groupBorder }} colSpan={AFTER.length + 1}>Тоолсны дараа</th>
           </tr>
           <tr>
             <th style={{ ...th, ...stick, borderBottom: `1px solid ${C.line}` }}>Бараа</th>
@@ -165,12 +180,24 @@ function ReportTable({ rows, showUnexplained, busy }) {
             <th style={{ ...th, ...right, color: C.text, borderBottom: `1px solid ${C.line}`, borderLeft: groupBorder }}>Тоолсон</th>
             <th style={{ ...th, ...right, borderBottom: `1px solid ${C.line}` }}>Зөрүү</th>
             <th style={{ ...th, ...right, borderBottom: `1px solid ${C.line}` }}>Зөрүү дүн</th>
+            {AFTER.map((c, i) => (
+              <th key={c.key} title={c.title} style={{ ...th, ...right, borderBottom: `1px solid ${C.line}`, ...(i === 0 ? { borderLeft: groupBorder } : {}) }}>
+                <span style={{ color: C.faint, marginRight: 4 }}>{c.op}</span>
+                {c.label}
+              </th>
+            ))}
+            <th
+              title="Одоогийн үлдэгдэл: тоолсон тоо (батлагдаагүй бол систем) дээр тоолсны дараах хөдөлгөөн"
+              style={{ ...th, ...right, color: C.text, background: RESULT_BG, borderBottom: `1px solid ${C.line}` }}
+            >
+              <span style={{ color: C.faint, marginRight: 4 }}>=</span>Одоо
+            </th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={flow.length + 7} style={{ ...td, textAlign: "center", color: C.faint, padding: "28px 10px", borderBottom: "none" }}>
+              <td colSpan={flow.length + 7 + AFTER.length + 1} style={{ ...td, textAlign: "center", color: C.faint, padding: "28px 10px", borderBottom: "none" }}>
                 {busy ? "Ачаалж байна…" : "Энэ шүүлтэд тохирох бараа алга."}
               </td>
             </tr>
@@ -184,7 +211,13 @@ function ReportTable({ rows, showUnexplained, busy }) {
                   <div style={{ color: C.muted, fontSize: 12, marginTop: 2 }}>
                     {[r.barcode, r.countNumber].filter(Boolean).join(", ")}
                     {r.previousCountNumber ? `, өмнө ${r.previousCountNumber} (${ubTime(r.previousCountedAt).slice(0, 10)})` : ", анхны тооллого"}
+                    {`, уншуулсан ${ubTime(r.countedAt)}`}
                   </div>
+                  {!!r.movedBeforeApproval && (
+                    <div style={{ color: C.amber, fontSize: 12, marginTop: 4, fontWeight: 600 }}>
+                      Уншуулсны дараа, батлахаас өмнө шилжүүлэг/орлого {plus(r.movedBeforeApproval)}. Тоолсон тоонд аль хэдийн орсон бол давхар тооцогдсон.
+                    </div>
+                  )}
                 </td>
                 <td style={{ ...td, ...right, color: C.muted }} title={fmt(r.price)}>{fit(r.price)}</td>
                 {flow.map((c, i) => {
@@ -200,6 +233,21 @@ function ReportTable({ rows, showUnexplained, busy }) {
                 <td style={{ ...td, ...right, fontWeight: 600, borderLeft: groupBorder }} title={fmt(r.counted)}>{fit(r.counted)}</td>
                 <td style={{ ...td, ...right, color: tone, fontWeight: r.diff ? 700 : 400 }}>{r.diff ? <span title={plus(r.diff)}>{fit(r.diff, true)}</span> : "0"}</td>
                 <td style={{ ...td, ...right, color: tone }} title={formatMnt(r.diffValue)}>{r.diffValue ? (Math.abs(r.diffValue) >= 1e9 ? shortMnt(r.diffValue) : formatMnt(r.diffValue)) : zero}</td>
+                {AFTER.map((c, i) => {
+                  const v = c.get(r.after ?? NO_AFTER);
+                  const warn = (c.key === "in" || c.key === "out") && !!r.movedBeforeApproval && v !== 0;
+                  return (
+                    <td key={c.key} style={{ ...td, ...right, ...(i === 0 ? { borderLeft: groupBorder } : {}), ...(warn ? { color: C.amber, fontWeight: 600 } : {}) }}>
+                      {cell(v)}
+                    </td>
+                  );
+                })}
+                <td
+                  style={{ ...td, ...right, background: RESULT_BG, fontWeight: 600 }}
+                  title={`${approved(r) ? "Тоолсон" : "Систем (батлагдаагүй)"} ${fmt(approved(r) ? r.counted : r.expected)} → одоо ${r.onHand == null ? "?" : fmt(r.onHand)}`}
+                >
+                  {r.onHand == null ? "—" : fit(r.onHand)}
+                </td>
               </tr>
             );
           })}
@@ -363,6 +411,11 @@ export default function CountReportClient() {
                 {" "}{t.unexplainedRows} барааны системийн тоо хөдөлгөөнөөр тайлбарлагдахгүй (ихэвчлэн нээлтийн үеийн гар засвар).
               </span>
             )}
+            {t.movedBeforeApprovalRows > 0 && (
+              <span style={{ color: C.amber, fontWeight: 600 }}>
+                {" "}{t.movedBeforeApprovalRows} бараа уншуулсны дараа, батлахаас өмнө шилжсэн: тоолсон тоонд орсон бол үлдэгдэлд давхар нэмэгдсэн/хасагдсан.
+              </span>
+            )}
           </p>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
@@ -391,6 +444,7 @@ export default function CountReportClient() {
 
           <p style={{ margin: "12px 0 0", fontSize: 13, color: C.muted, maxWidth: 720 }}>
             Эхний = өмнөх баталсан тооллогын тоолсон тоо (анхны тооллого бол нээлтийн үлдэгдэл). Систем нь бараа уншуулах үеийн үлдэгдэл.
+            Тоолсны дараа = уншуулснаас хойш өнөөдрийг хүртэлх хөдөлгөөн; Одоо = Тоолсон (батлагдаагүй бол Систем) + тэдгээр.
             Зөрүүг зарах үнээр бодсон ({shortMnt(t.netValue)} цэвэр).
           </p>
         </>

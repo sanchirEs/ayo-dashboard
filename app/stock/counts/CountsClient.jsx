@@ -5,6 +5,10 @@
  * Each line's correction uses the stock the system expected when that item was
  * scanned, so a sale during the count is not counted twice (spec 10.4). A count
  * above the branch's approve limit can only be approved here.
+ *
+ * Items transferred (or received) after they were scanned are listed first: approval
+ * adds the correction on top of that transfer, which double-counts it when the shelf
+ * was counted after the goods arrived or left.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -20,6 +24,38 @@ const FILTERS = [["SUBMITTED", "Батлах хүлээгдэж буй"], ["APPR
 function CountPill({ status }) {
   const [tone, text] = COUNT_STATUS[status] ?? ["gray", status];
   return <Pill tone={tone}>{text}</Pill>;
+}
+
+const signedQty = (n) => (n > 0 ? `+${n}` : `${n}`);
+
+/** Items that moved between their scan and now: what approval will leave in stock. */
+function MovedAfterScan({ lines, nameFor, pending }) {
+  const moved = lines.filter((l) => (l.movedAfterScan ?? []).length > 0);
+  if (moved.length === 0) return null;
+  return (
+    <div style={{ background: C.amberBg, color: C.amber, padding: "10px 12px", borderRadius: 8, fontSize: 14, margin: "0 0 14px" }}>
+      <strong>
+        {moved.length} барааг уншуулсны дараа шилжүүлэг/орлого {pending ? "хийгдсэн" : "батлахаас өмнө хийгдсэн"}.
+      </strong>{" "}
+      {pending
+        ? "Батлавал үлдэгдэл = тоолсон + шилжүүлэг болно. Шилжүүлсэн барааг тоолсон тоонд оруулсан бол татгалзаад шинэ тооллогоор дахин тоолуулна уу."
+        : "Тоолсон тоонд аль хэдийн орсон бол үлдэгдэлд давхар тооцогдсон."}
+      <ul style={{ margin: "8px 0 0", paddingLeft: 18, color: C.text }}>
+        {moved.map((l) => {
+          const net = l.movedAfterScan.reduce((s, m) => s + m.qty, 0);
+          return (
+            <li key={l.id} style={{ marginBottom: 4 }}>
+              {nameFor(l.variantId)}: систем {l.expectedAtCount}, тоолсон {l.counted},{" "}
+              {l.movedAfterScan.map((m) => `${m.number ?? (m.reason === "GOODS_RECEIPT" ? "орлого" : m.reason)} ${signedQty(m.qty)}`).join(", ")}
+              {" → "}
+              <strong>{pending ? "батлахад" : "баталсны дараа"} {l.counted + net}</strong>
+              {net !== 0 && <span style={{ color: C.muted }}> (тоолсноор бол {l.counted})</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 function Review({ id, token, nameOf, onClose, onChanged }) {
@@ -62,6 +98,7 @@ function Review({ id, token, nameOf, onClose, onChanged }) {
               Дэлгэрэнгүй тайлан →
             </Link>
           </div>
+          <MovedAfterScan lines={count.lines ?? []} nameFor={nameFor} pending={count.status !== "APPROVED"} />
           <p style={{ margin: "0 0 12px", color: C.muted, fontSize: 14 }}>
             {(count.lines ?? []).length} бараа тоолсон; {same} нь системтэй таарсан, {diffs.length} нь зөрсөн.
           </p>

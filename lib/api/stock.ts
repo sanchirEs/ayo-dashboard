@@ -195,6 +195,9 @@ export interface CountLine {
   variantId: number;
   counted: number;
   expectedAtCount: number;
+  countedAt?: string;
+  /** Transfers/receipts of the item at the branch after its scan (up to the approval). */
+  movedAfterScan?: { reason: string; qty: number; at: string; number: string | null }[];
 }
 
 export interface StockCount {
@@ -351,6 +354,14 @@ export interface CountReportRow {
   counted: number;
   diff: number;
   diffValue: number;
+  /** The count's own correction once approved (counted − expected), else 0. */
+  correction: number;
+  /** Movements after the scan up to now, the correction left out. */
+  after: { received: number; sold: number; transferIn: number; transferOut: number; other: number };
+  /** Net transfers/receipts between the scan and the approval: approval added its correction on top of them. */
+  movedBeforeApproval: number;
+  onHand: number | null;
+  afterUnexplained: number | null;
 }
 
 export interface CountReportTotals {
@@ -362,6 +373,7 @@ export interface CountReportTotals {
   overValue: number;
   netValue: number;
   unexplainedRows: number;
+  movedBeforeApprovalRows: number;
 }
 
 export interface CountReport {

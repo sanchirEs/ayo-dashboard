@@ -58,6 +58,12 @@ export const COUNT_EXPORT_COLUMNS = [
   { key: "counted", header: "Тоолсон" },
   { key: "diff", header: "Зөрүү" },
   { key: "diffValue", header: "Зөрүү дүн" },
+  { key: "afterIn", header: "Тоолсны дараа ирсэн" },
+  { key: "afterOut", header: "Тоолсны дараа явсан" },
+  { key: "afterSold", header: "Тоолсны дараа зарсан" },
+  { key: "afterOther", header: "Тоолсны дараа бусад" },
+  { key: "onHand", header: "Одоогийн үлдэгдэл" },
+  { key: "movedBeforeApproval", header: "Батлахаас өмнө шилжсэн" },
 ];
 
 export const rowTitle = (r: Pick<CountReportRow, "name" | "variantLabel">) => (r.variantLabel ? `${r.name} · ${r.variantLabel}` : r.name);
@@ -68,5 +74,9 @@ export function exportRows(rows: CountReportRow[]): Record<string, unknown>[] {
     title: rowTitle(r),
     countedAtText: ubTime(r.countedAt),
     previousCountedAtText: ubTime(r.previousCountedAt),
+    afterIn: (r.after?.transferIn ?? 0) + (r.after?.received ?? 0),
+    afterOut: r.after?.transferOut ?? 0,
+    afterSold: r.after?.sold ?? 0,
+    afterOther: r.after?.other ?? 0,
   }));
 }
