@@ -11,6 +11,11 @@
  *  - an edited variant is sent with its id (simple mode: ctx.simpleVariantId). Matched
  *    by SKU alone, a SKU change created a second variant beside the one holding the
  *    orders and stock
+ *  - variant mode sends the "Зураг" box as `galleryImages`, the product's own photos
+ *    (not tied to a variant). It is the full list: the backend replaces the stored
+ *    gallery with it, so [] clears it. Before this the box only reached variants
+ *    with no photo of their own, so on a product whose variants all had one, a new
+ *    main photo was dropped on save. Simple mode keeps its photos on its one variant.
  */
 
 export type ProductMode = 'simple' | 'variants';
@@ -22,6 +27,7 @@ export interface UploadedImage {
   secure_url?: string;
   optimized_url?: string;
   name?: string;
+  altText?: string;
   alt?: string;
   isPrimary?: boolean;
 }
@@ -63,6 +69,22 @@ export interface BuildPayloadContext {
  */
 const imageUrlOf = (img: UploadedImage): string =>
   (img.imageUrl || img.url || img.secure_url || (img as unknown as string)) as string;
+
+const isHttpUrl = (url: unknown): url is string =>
+  typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'));
+
+/** The gallery as stored: uploaded photos only, exactly one main (flagged, else first). */
+const galleryOf = (uploaded: UploadedImage[], fallbackAlt: string): PayloadImage[] => {
+  const images = uploaded
+    .map((img) => ({ img, url: imageUrlOf(img) }))
+    .filter(({ url }) => isHttpUrl(url));
+  const primary = Math.max(0, images.findIndex(({ img }) => img.isPrimary === true));
+  return images.map(({ img, url }, index) => ({
+    imageUrl: url,
+    altText: img.altText || fallbackAlt,
+    isPrimary: index === primary,
+  }));
+};
 
 const barcodeOf = (raw: unknown): string | null => {
   const code = typeof raw === 'string' ? raw.trim() : '';
@@ -133,6 +155,10 @@ export function buildProductPayload(
     }
     return [];
   };
+
+  if (ctx.mode === 'variants') {
+    payload.galleryImages = galleryOf(ctx.uploadedImages, `${values.name}`);
+  }
 
   if (ctx.mode === 'variants' && ctx.variants.length > 0) {
     payload.variants = ctx.variants.map((variant, index) => ({

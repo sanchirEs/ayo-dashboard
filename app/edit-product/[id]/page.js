@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/hierarchicalTags";
 import { normalizeLoadedVariants, pickSimpleVariant } from "@/lib/products/variantNormalization";
 import { PRODUCT_FORM_DEFAULTS } from "@/lib/products/productFormDefaults";
+import { galleryFromProduct } from "@/lib/products/productGallery";
 import { priceUpdates } from "@/lib/products/priceUpdates";
 import toastManager from "@/lib/toast";
 
@@ -64,13 +65,11 @@ function toInitialValues(product, hierarchicalTags) {
   const price = simpleVariant ? Number(simpleVariant.price) : Number(product.price || 0);
   const quantity = simpleVariant?.inventory?.quantity ?? product.stock ?? 0;
 
-  // altText must be non-empty — imageSchema requires min(1) and would otherwise
-  // reject the untouched product on save.
-  const images = (product.ProductImages || product.images || []).map((img, index) => ({
-    imageUrl: img.imageUrl || img.url,
-    altText: img.altText || img.alt || product.name || "Барааны зураг",
-    isPrimary: img.isPrimary ?? index === 0,
-  }));
+  // A variant product's "Зураг" box is its own photos only; see galleryFromProduct.
+  const images = galleryFromProduct(product.ProductImages || product.images, {
+    hasVariants,
+    fallbackAlt: product.name || "Барааны зураг",
+  });
 
   const tags = Array.isArray(product.tags)
     ? product.tags.map((t) => (typeof t === "string" ? t : t.tag)).filter(Boolean)

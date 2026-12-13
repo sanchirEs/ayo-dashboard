@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import ImageGallery from "../fields/ImageGallery";
 import ImageUploadField from "@/components/upload/ImageUploadField";
+import { makeMainImage, withFirstAsMain } from "@/lib/products/productGallery";
 
 /**
  * Images have exactly one writer.
@@ -30,16 +31,18 @@ export default function MediaSection({ form }) {
     isPrimary: offset + index === 0,
   });
 
+  // The first photo is the main one; isPrimary is kept in step with that so the
+  // Үндсэн badge and what the save sends never disagree.
+  const setImages = (next) =>
+    form.setValue("images", next, { shouldDirty: true, shouldValidate: true });
+
   const handleRemoveImage = (index) => {
     const current = form.getValues("images") || [];
-    form.setValue(
-      "images",
-      current.filter((_, i) => i !== index),
-      {
-        shouldDirty: true,
-        shouldValidate: true,
-      }
-    );
+    setImages(withFirstAsMain(current.filter((_, i) => i !== index)));
+  };
+
+  const handleMakeMain = (index) => {
+    setImages(makeMainImage(form.getValues("images") || [], index));
   };
 
   return (
@@ -49,7 +52,7 @@ export default function MediaSection({ form }) {
         <CardDescription>Эхний зураг үндсэн зураг болно</CardDescription>
       </CardHeader>
       <CardContent className="space-y-ui-4">
-        {images.length > 0 && <ImageGallery images={images} onRemove={handleRemoveImage} />}
+        {images.length > 0 && <ImageGallery images={images} onRemove={handleRemoveImage} onMakeMain={handleMakeMain} />}
 
         {/*
           The dropzone's own styled-jsx renders `.upload-description` in rem, so it

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-export default function ImageGallery({ images = [], onRemove }) {
+export default function ImageGallery({ images = [], onRemove, onMakeMain }) {
   const [hoveredIndex, setHoveredIndex] = useState(null);
 
   return (
@@ -27,6 +27,17 @@ export default function ImageGallery({ images = [], onRemove }) {
               <span className="absolute left-ui-2 top-ui-2 inline-flex rounded-[4px] bg-primary/90 px-ui-2 py-ui-1 text-[11px] font-medium text-primary-foreground leading-none">
                 Үндсэн
               </span>
+            )}
+
+            {/* Make main: moves the photo to the front, which is what the save treats as main */}
+            {!img.isPrimary && onMakeMain && (
+              <button
+                type="button"
+                onClick={() => onMakeMain(index)}
+                className="absolute bottom-ui-2 left-ui-2 right-ui-2 rounded-[4px] bg-background/90 px-ui-2 py-ui-1 text-[11px] font-medium leading-none text-foreground opacity-0 shadow-sm transition-opacity hover:bg-background group-hover:opacity-100 focus-visible:opacity-100"
+              >
+                Үндсэн болгох
+              </button>
             )}
 
             {/* Delete button */}

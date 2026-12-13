@@ -163,6 +163,56 @@ describe('buildProductPayload — variant mode', () => {
     });
     expect(payload.variants[0].images).toEqual([]);
   });
+
+  // Every variant here has its own photo, so the gallery reached no variant and
+  // a new main photo vanished on save (2026-12-13, product 505335).
+  it('sends the gallery as galleryImages even when every variant has its own photo', () => {
+    const withOwn = variants.map((v, i) => ({
+      ...v,
+      images: [{ imageUrl: `https://cdn/v${i}.jpg`, altText: 'v', isPrimary: true }],
+    }));
+    const payload = buildProductPayload(baseValues, {
+      ...baseCtx,
+      mode: 'variants',
+      variants: withOwn,
+      uploadedImages: [
+        { imageUrl: 'https://cdn/a.jpg', altText: 'a', isPrimary: false },
+        { imageUrl: 'https://cdn/main.jpg', altText: 'main', isPrimary: true },
+      ],
+    });
+    expect(payload.galleryImages).toEqual([
+      { imageUrl: 'https://cdn/a.jpg', altText: 'a', isPrimary: false },
+      { imageUrl: 'https://cdn/main.jpg', altText: 'main', isPrimary: true },
+    ]);
+  });
+
+  it('sends an empty galleryImages when the gallery was cleared, so the save removes it', () => {
+    const payload = buildProductPayload(baseValues, { ...baseCtx, mode: 'variants', variants });
+    expect(payload.galleryImages).toEqual([]);
+  });
+
+  it('marks the first gallery photo main when none is flagged and drops non-http ones', () => {
+    const payload = buildProductPayload(baseValues, {
+      ...baseCtx,
+      mode: 'variants',
+      variants,
+      uploadedImages: [{ url: 'blob:local' }, { url: 'https://cdn/a.jpg' }, { url: 'https://cdn/b.jpg' }],
+    });
+    expect(payload.galleryImages).toEqual([
+      { imageUrl: 'https://cdn/a.jpg', altText: 'Тест бараа', isPrimary: true },
+      { imageUrl: 'https://cdn/b.jpg', altText: 'Тест бараа', isPrimary: false },
+    ]);
+  });
+});
+
+describe('buildProductPayload — simple mode gallery', () => {
+  it('sends no galleryImages: a simple product keeps its photos on its one variant', () => {
+    const payload = buildProductPayload(
+      { ...baseValues, price: '1000', quantity: '1' },
+      { ...baseCtx, uploadedImages: [{ url: 'https://cdn/a.jpg' }] }
+    );
+    expect(payload.galleryImages).toBeUndefined();
+  });
 });
 
 describe('buildProductPayload — shared fields', () => {
