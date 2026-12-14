@@ -25,6 +25,17 @@ describe("movementReasonLabel", () => {
     expect(movementReasonLabel("SALE")).toBe("Борлуулалт");
   });
 
+  it("says whether a website order was delivered or picked up, and names a prepaid till sale", () => {
+    expect(movementReasonLabel("ONLINE_ORDER", null, "DELIVERY")).toBe("Онлайн захиалга · Хүргэлт");
+    expect(movementReasonLabel("ONLINE_ORDER", null, "PICKUP")).toBe("Онлайн захиалга · Ирж авах");
+    expect(movementReasonLabel("ONLINE_ORDER_CANCEL", null, "DELIVERY")).toBe("Онлайн захиалга цуцлагдсан · Хүргэлт");
+    expect(movementReasonLabel("SALE", null, "PREPAID")).toBe("Урьдчилсан захиалга");
+    expect(movementReasonLabel("ONLINE_ORDER", null, "DELIVERY", "BANK_TRANSFER")).toBe("Онлайн захиалга · Хүргэлт (шилжүүлэг)");
+    expect(movementReasonLabel("ONLINE_ORDER_CANCEL", null, "DELIVERY", "BANK_TRANSFER")).toBe("Онлайн захиалга цуцлагдсан · Хүргэлт (шилжүүлэг)");
+    expect(movementReasonLabel("ONLINE_ORDER")).toBe("Онлайн захиалга");
+    expect(movementReasonLabel("SALE", null, null)).toBe("Борлуулалт");
+  });
+
   it("falls back to the raw code rather than hiding an unknown reason", () => {
     expect(movementReasonLabel("SOMETHING_NEW")).toBe("SOMETHING_NEW");
   });
