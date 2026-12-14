@@ -80,6 +80,8 @@ export interface MovementRow {
   unitCost: number | null;
   by: string | null;
   byType: "staff" | "user" | null;
+  /** DELIVERY / PICKUP for a website order, PREPAID for a till sale paid with Урьдчилсан. Older backends leave it out. */
+  kind?: "DELIVERY" | "PICKUP" | "PREPAID" | null;
 }
 
 export interface NegativeRow {
