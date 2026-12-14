@@ -26,7 +26,7 @@ function History({ row, locationName, locationId, token, onClose }) {
   const table = (rows ?? []).map((m) => ({
     key: m.id,
     at: formatDateTime(m.at),
-    reason: movementReasonLabel(m.reason, m.subReason, m.kind),
+    reason: movementReasonLabel(m.reason, m.subReason, m.kind, m.paidBy),
     qty: <strong style={{ color: m.qty < 0 ? C.red : C.green }}>{signed(m.qty)}</strong>,
     balance: m.balanceAfter,
     cost: m.unitCost == null ? "—" : formatMnt(m.unitCost),

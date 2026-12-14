@@ -48,15 +48,17 @@ const ORDER_KIND: Record<string, string> = { DELIVERY: "Хүргэлт", PICKUP:
 
 /**
  * The word for a movement; an adjustment also says why, a website order whether it was
- * delivered or picked up, and a till sale paid with Урьдчилсан reads as its own thing.
+ * delivered or picked up (and "(шилжүүлэг)" when a bank transfer paid for it), and a till sale paid with Урьдчилсан reads as its own thing.
  * Unknown codes show as themselves.
  */
-export function movementReasonLabel(reason: string, subReason?: string | null, kind?: string | null): string {
+export function movementReasonLabel(reason: string, subReason?: string | null, kind?: string | null, paidBy?: string | null): string {
   const base = REASON[reason as keyof typeof REASON];
   if (!base) return reason;
   if (reason === "ADJUSTMENT" && subReason) return `${base}: ${ADJUSTMENT_LABEL[subReason as AdjustmentReason] ?? subReason}`;
   if (reason === "SALE" && kind === "PREPAID") return "Урьдчилсан захиалга";
-  if (reason.startsWith("ONLINE_ORDER") && kind && ORDER_KIND[kind]) return `${base} · ${ORDER_KIND[kind]}`;
+  if (reason.startsWith("ONLINE_ORDER") && kind && ORDER_KIND[kind]) {
+    return `${base} · ${ORDER_KIND[kind]}${paidBy === "BANK_TRANSFER" ? " (шилжүүлэг)" : ""}`;
+  }
   return base;
 }
 
