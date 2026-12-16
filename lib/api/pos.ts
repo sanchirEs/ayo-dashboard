@@ -97,6 +97,10 @@ export interface VariantHit {
   sku: string;
   barcode: string | null;
   listPrice: number;
+  brand?: string | null;
+  imageUrl?: string | null;
+  /** Stock on hand at the branch the search was asked for; absent without one. */
+  onHand?: number;
 }
 
 const BASE = "/api/v1/backoffice/pos";
@@ -177,8 +181,15 @@ export const clearSetting = (locationId: number, key: keyof PosSettingsValues, t
 
 // ── variants (favourites picker) ────────────────────────────────────────────
 
-export const searchVariants = async (q: string, token: string) =>
-  (await request<{ variants: VariantHit[] }>("searchVariants", `/variants?q=${encodeURIComponent(q)}`, token)).variants;
+/** Ranked: exact barcode, exact SKU, name starts with, then the rest. `locationId` adds `onHand` there. */
+export const searchVariants = async (q: string, token: string, locationId?: number | null) =>
+  (
+    await request<{ variants: VariantHit[] }>(
+      "searchVariants",
+      `/variants?q=${encodeURIComponent(q)}${locationId ? `&locationId=${locationId}` : ""}`,
+      token,
+    )
+  ).variants;
 
 export const variantsByIds = async (ids: number[], token: string) =>
   ids.length === 0

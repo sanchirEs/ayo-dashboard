@@ -7,11 +7,14 @@
  * so the person enters a plain count and the page signs it.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { createAdjustment, listAdjustments } from "@/lib/api/stock";
+import { useState } from "react";
+import { DOC_PAGE, createAdjustment, listAdjustments } from "@/lib/api/stock";
 import { ADJUSTMENT_LABEL, ADJUSTMENT_REASONS, adjustmentSign, signed } from "@/lib/stock/labels";
-import { Button, C, Dialog, ErrorText, Pill, Table, ago, inputStyle, labelStyle } from "@/components/pos/ui";
-import { LinesEditor, LocationSelect, Toolbar, useLocations, useToken, useVariantNames } from "@/components/stock/shared";
+import { Button, C, Dialog, ErrorText, Pill, Table, inputStyle, labelStyle } from "@/components/pos/ui";
+import { LinesEditor, LocationSelect, Toolbar, useLocations, useToken } from "@/components/stock/shared";
+import { LoadMore, OpenButton, ProductStrip, SearchBox, When, useDocList } from "@/components/stock/docs";
+import { DocLinesPanel } from "@/components/stock/DocLinesPanel";
+import { formatWhen, signedTotal } from "@/lib/stock/docs";
 
 function NewAdjustment({ token, locations, onClose, onSaved }) {
   const [locationId, setLocationId] = useState(null);
@@ -57,7 +60,7 @@ function NewAdjustment({ token, locations, onClose, onSaved }) {
       <p style={{ margin: "0 0 12px", fontSize: 14, color: sign > 0 ? C.green : C.amber }}>
         {sign > 0 ? "Олдсон бараа үлдэгдэлд нэмэгдэнэ." : "Эдгээр бараа үлдэгдлээс хасагдана."}
       </p>
-      <LinesEditor token={token} lines={lines} onChange={setLines} qtyLabel={sign > 0 ? "Олдсон тоо" : "Хасах тоо"} />
+      <LinesEditor token={token} lines={lines} onChange={setLines} locationId={locationId} qtyLabel={sign > 0 ? "Олдсон тоо" : "Хасах тоо"} />
       <label style={{ display: "block", marginTop: 14 }}>
         <span style={labelStyle}>Тайлбар</span>
         <input value={note} onChange={(e) => setNote(e.target.value)} style={inputStyle} />
@@ -71,63 +74,120 @@ function NewAdjustment({ token, locations, onClose, onSaved }) {
   );
 }
 
+const toneOf = (reason) => (reason === "FOUND" ? "green" : reason === "TESTER" ? "blue" : "amber");
+const qtyText = (qty) => <strong style={{ color: qty < 0 ? C.red : C.green }}>{signed(qty)}</strong>;
+
+/** Бүгд plus one chip per reason; the chosen one is filled. */
+function ReasonChips({ value, onChange }) {
+  const chip = (key, label) => {
+    const on = value === key;
+    return (
+      <button
+        key={key ?? "all"}
+        type="button"
+        aria-pressed={on}
+        onClick={() => onChange(key)}
+        style={{
+          padding: "0 14px", height: 36, borderRadius: 999, fontSize: 14, cursor: "pointer", whiteSpace: "nowrap",
+          border: `1px solid ${on ? C.blue : C.line}`, backgroundColor: on ? C.blue : "#fff", color: on ? "#fff" : C.text,
+        }}
+      >
+        {label}
+      </button>
+    );
+  };
+  return (
+    <div role="group" aria-label="Шалтгаанаар шүүх" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+      {chip(null, "Бүгд")}
+      {ADJUSTMENT_REASONS.map((r) => chip(r, ADJUSTMENT_LABEL[r]))}
+    </div>
+  );
+}
+
 export default function AdjustmentsClient() {
   const token = useToken();
   const { locations, nameOf, error: locationError } = useLocations(token);
   const [locationId, setLocationId] = useState(null);
-  const [rows, setRows] = useState(null);
-  const [error, setError] = useState(null);
+  const [reason, setReason] = useState(null);
+  const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
-  const nameFor = useVariantNames((rows ?? []).flatMap((a) => a.lines.map((l) => l.variantId)), token);
+  const [openId, setOpenId] = useState(null);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    setError(null);
-    try {
-      setRows(await listAdjustments(token, locationId ?? undefined));
-    } catch (e) {
-      setError(e.message);
-    }
-  }, [token, locationId]);
+  const list = useDocList(
+    async (skip) => {
+      const page = await listAdjustments(token, { locationId: locationId ?? undefined, reason: reason ?? undefined, q: q.trim() || undefined, skip });
+      return { docs: page.adjustments, variants: page.variants };
+    },
+    token ? `${locationId ?? ""}|${reason ?? ""}|${q.trim()}` : null,
+    DOC_PAGE,
+  );
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const docs = list.docs ?? [];
+  const cards = list.cards;
+  const open = openId && docs.find((a) => a.id === openId);
+  const filtered = q.trim().length > 0 || reason != null;
 
   return (
     <div className="wg-box">
       <Toolbar>
         <LocationSelect locations={locations} value={locationId} onChange={setLocationId} allowAll />
+        <SearchBox label="Хайх" value={q} onChange={setQ} placeholder="Бараа, баркод, тайлбар…" style={{ flex: "1 1 280px", maxWidth: 440 }} />
         <div style={{ flex: 1 }} />
         <Button onClick={() => setCreating(true)} disabled={locations.length === 0}>Шинэ залруулга</Button>
       </Toolbar>
-      <ErrorText>{error || locationError}</ErrorText>
+      <ReasonChips value={reason} onChange={setReason} />
+      <ErrorText>{list.error || locationError}</ErrorText>
       <Table
         cols={[
-          { key: "at", label: "Хэзээ", width: 130 },
-          { key: "location", label: "Салбар", width: 180 },
-          { key: "reason", label: "Шалтгаан", width: 160 },
+          { key: "at", label: "Огноо", width: 150 },
+          { key: "location", label: "Салбар", width: 200 },
+          { key: "reason", label: "Шалтгаан", width: 150 },
           { key: "items", label: "Бараа" },
+          { key: "total", label: "Нийт", align: "right", width: 90 },
         ]}
-        rows={(rows ?? []).map((a) => ({
-          key: a.id,
-          at: ago(a.createdAt),
-          location: nameOf(a.locationId),
-          reason: <Pill tone={a.reason === "FOUND" ? "green" : a.reason === "TESTER" ? "blue" : "amber"}>{ADJUSTMENT_LABEL[a.reason] ?? a.reason}</Pill>,
-          items: (
-            <div>
-              {a.lines.map((l) => (
-                <div key={l.variantId}>
-                  {nameFor(l.variantId)} <strong style={{ color: l.qty < 0 ? C.red : C.green }}>{signed(l.qty)}</strong>
-                </div>
-              ))}
-              {a.note && <div style={{ color: C.muted, fontSize: 12 }}>{a.note}</div>}
-            </div>
-          ),
-        }))}
-        empty={rows === null && !error ? "Ачаалж байна…" : "Залруулга алга."}
+        rows={docs.map((a) => {
+          const total = signedTotal(a.lines);
+          return {
+            key: a.id,
+            at: (
+              <OpenButton onOpen={() => setOpenId(a.id)} label="Залруулгыг нээх">
+                <When iso={a.createdAt} />
+              </OpenButton>
+            ),
+            location: nameOf(a.locationId),
+            reason: <Pill tone={toneOf(a.reason)}>{ADJUSTMENT_LABEL[a.reason] ?? a.reason}</Pill>,
+            items: (
+              <div>
+                <ProductStrip lines={a.lines} cards={cards} qty={(l) => qtyText(l.qty)} />
+                {a.note && <div style={{ color: C.muted, fontSize: 13, marginTop: 6 }}>{a.note}</div>}
+              </div>
+            ),
+            total: (
+              <div>
+                {qtyText(total)}
+                <div style={{ color: C.muted, fontSize: 12 }}>{a.lines.length} төрөл</div>
+              </div>
+            ),
+            adjustment: a,
+          };
+        })}
+        onRowClick={(row) => setOpenId(row.adjustment.id)}
+        empty={list.docs === null || (list.busy && docs.length === 0) ? "Ачаалж байна…" : filtered ? "Ийм залруулга олдсонгүй." : "Залруулга алга."}
       />
-      {creating && <NewAdjustment token={token} locations={locations} onClose={() => setCreating(false)} onSaved={load} />}
+      {list.hasMore && <LoadMore onClick={list.loadMore} busy={list.busy} />}
+      {open && (
+        <DocLinesPanel
+          title={`${ADJUSTMENT_LABEL[open.reason] ?? open.reason} · ${nameOf(open.locationId)}`}
+          subtitle={`${open.lines.length} төрөл, нийт ${signed(signedTotal(open.lines))} ширхэг`}
+          facts={[["Огноо", formatWhen(open.createdAt).date], ...(open.note ? [["Тайлбар", open.note]] : [])]}
+          lines={open.lines}
+          cards={cards}
+          columns={[{ key: "qty", label: "Тоо", render: (l) => qtyText(l.qty) }]}
+          footer={{ qty: qtyText(signedTotal(open.lines)) }}
+          onClose={() => setOpenId(null)}
+        />
+      )}
+      {creating && <NewAdjustment token={token} locations={locations} onClose={() => setCreating(false)} onSaved={list.reload} />}
     </div>
   );
 }

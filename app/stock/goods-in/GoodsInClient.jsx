@@ -8,11 +8,14 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { createSupplier, listGoodsReceipts, listSuppliers, receiveGoods, updateSupplier } from "@/lib/api/stock";
+import { DOC_PAGE, createSupplier, listGoodsReceipts, listSuppliers, receiveGoods, updateSupplier } from "@/lib/api/stock";
 import { formatMnt } from "@/lib/partners/format";
 import { formatMntCents, landedUnitCost, parseCargoCostMnt } from "@/lib/cargo/screens";
-import { Button, C, Dialog, ErrorText, Field, Pill, Table, ago, inputStyle, labelStyle } from "@/components/pos/ui";
-import { SMALL, LinesEditor, LocationSelect, Toolbar, useLocations, useToken, useVariantNames } from "@/components/stock/shared";
+import { Button, C, Dialog, ErrorText, Field, Pill, Table, inputStyle, labelStyle } from "@/components/pos/ui";
+import { SMALL, LinesEditor, LocationSelect, Toolbar, useLocations, useToken } from "@/components/stock/shared";
+import { LoadMore, OpenButton, ProductStrip, SearchBox, When, useDocList } from "@/components/stock/docs";
+import { DocLinesPanel } from "@/components/stock/DocLinesPanel";
+import { formatWhen, lineSummary } from "@/lib/stock/docs";
 
 function NewReceipt({ token, locations, suppliers, onClose, onSaved }) {
   const [locationId, setLocationId] = useState(null);
@@ -68,7 +71,7 @@ function NewReceipt({ token, locations, suppliers, onClose, onSaved }) {
           </select>
         </label>
       </Toolbar>
-      <LinesEditor token={token} lines={lines} onChange={setLines} withCost />
+      <LinesEditor token={token} lines={lines} onChange={setLines} withCost locationId={locationId} />
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 14 }}>
         <label style={{ flex: "1 1 260px" }}>
           <span style={labelStyle}>Тайлбар</span>
@@ -189,129 +192,144 @@ export default function GoodsInClient() {
   const token = useToken();
   const { locations, nameOf, error: locationError } = useLocations(token);
   const [locationId, setLocationId] = useState(null);
-  const [receipts, setReceipts] = useState(null);
+  const [q, setQ] = useState("");
   const [suppliers, setSuppliers] = useState([]);
-  const [error, setError] = useState(null);
+  const [supplierError, setSupplierError] = useState(null);
   const [creating, setCreating] = useState(false);
   const [managing, setManaging] = useState(false);
-  const nameFor = useVariantNames((receipts ?? []).flatMap((r) => r.lines.map((l) => l.variantId)), token);
-  const [expanded, setExpanded] = useState(null);
+  const [openId, setOpenId] = useState(null);
+
+  const list = useDocList(
+    async (skip) => {
+      const page = await listGoodsReceipts(token, { locationId: locationId ?? undefined, q: q.trim() || undefined, skip });
+      return { docs: page.receipts, variants: page.variants };
+    },
+    token ? `${locationId ?? ""}|${q.trim()}` : null,
+    DOC_PAGE,
+  );
 
   const loadSuppliers = useCallback(async () => {
     if (!token) return;
     try {
       setSuppliers(await listSuppliers(token));
     } catch (e) {
-      setError(e.message);
+      setSupplierError(e.message);
     }
   }, [token]);
 
-  const load = useCallback(async () => {
-    if (!token) return;
-    setError(null);
-    try {
-      setReceipts(await listGoodsReceipts(token, locationId ?? undefined));
-    } catch (e) {
-      setError(e.message);
-    }
-  }, [token, locationId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
   useEffect(() => {
     loadSuppliers();
   }, [loadSuppliers]);
 
-  const table = (receipts ?? []).map((r) => {
+  const receipts = list.docs ?? [];
+  const cards = list.cards;
+  const rows = receipts.map((r) => {
     const cost = r.lines.reduce((s, l) => s + l.qty * l.unitCost, 0);
+    const { kinds, units } = lineSummary(r.lines);
     return {
       key: r.id,
-      number: <strong>{r.number}</strong>,
+      at: <When iso={r.receivedAt} />,
+      number: <OpenButton onOpen={() => setOpenId(r.id)} label={`${r.number} орлогыг нээх`}>{r.number}</OpenButton>,
       location: (
-        <span>
-          {nameOf(r.locationId)} {!r.stockApplied && <Pill tone="amber">үлдэгдэлд нөлөөлөөгүй</Pill>}
-        </span>
+        <div>
+          <div>{nameOf(r.locationId)}</div>
+          {!r.stockApplied && <div style={{ marginTop: 4 }}><Pill tone="amber">үлдэгдэлд нөлөөлөөгүй</Pill></div>}
+        </div>
       ),
-      supplier: r.supplier?.name ?? "—",
-      lines: `${r.lines.length} төрөл · ${r.lines.reduce((s, l) => s + l.qty, 0)} ш`,
+      supplier: r.supplier?.name ?? <span style={{ color: C.faint }}>Тодорхойгүй</span>,
+      products: <ProductStrip lines={r.lines} cards={cards} qty={(l) => <span style={{ color: C.muted }}>{l.qty} ш</span>} />,
+      count: (
+        <div style={{ whiteSpace: "nowrap" }}>
+          <div>{units} ш</div>
+          <div style={{ color: C.muted, fontSize: 12 }}>{kinds} төрөл</div>
+        </div>
+      ),
       cost: (
         <span>
           {formatMnt(cost)}
           {r.cargoCostMnt > 0 && <span style={{ display: "block", fontSize: 12, color: C.muted }}>+ карго {formatMnt(r.cargoCostMnt)}</span>}
         </span>
       ),
-      at: ago(r.receivedAt),
       receipt: r,
     };
   });
 
-  const open = expanded && receipts?.find((r) => r.id === expanded);
-  // Cargo columns only appear on a receipt that carries cargo, so older receipts look as before.
-  const openHasCargo = open && open.lines.some((l) => Number(l.cargoUnitCost) > 0);
+  const open = openId && receipts.find((r) => r.id === openId);
+  const searching = q.trim().length > 0;
 
   return (
     <div className="wg-box">
       <Toolbar>
         <LocationSelect locations={locations} value={locationId} onChange={setLocationId} allowAll label="Салбар" />
+        <SearchBox
+          label="Хайх"
+          value={q}
+          onChange={setQ}
+          placeholder="Бараа, баркод, дугаар, нийлүүлэгч…"
+          style={{ flex: "1 1 280px", maxWidth: 440 }}
+        />
         <div style={{ flex: 1 }} />
         <Button kind="secondary" onClick={() => setManaging(true)}>Нийлүүлэгчид</Button>
         <Button onClick={() => setCreating(true)} disabled={locations.length === 0}>Орлого авах</Button>
       </Toolbar>
-      <ErrorText>{error || locationError}</ErrorText>
+      <ErrorText>{list.error || locationError || supplierError}</ErrorText>
       <Table
         cols={[
-          { key: "number", label: "Дугаар", width: 130 },
-          { key: "location", label: "Салбар" },
-          { key: "supplier", label: "Нийлүүлэгч", width: 180 },
-          { key: "lines", label: "Бараа", width: 150 },
+          { key: "at", label: "Огноо", width: 150 },
+          { key: "number", label: "Дугаар", width: 110 },
+          { key: "location", label: "Салбар", width: 200 },
+          { key: "supplier", label: "Нийлүүлэгч", width: 150 },
+          { key: "products", label: "Бараа" },
+          { key: "count", label: "Тоо", width: 90 },
           { key: "cost", label: "Нийт өртөг", align: "right", width: 130 },
-          { key: "at", label: "Хэзээ", width: 130 },
         ]}
-        rows={table}
-        onRowClick={(row) => setExpanded(row.receipt.id === expanded ? null : row.receipt.id)}
-        empty={receipts === null && !error ? "Ачаалж байна…" : "Орлого алга."}
+        rows={rows}
+        onRowClick={(row) => setOpenId(row.receipt.id)}
+        empty={list.docs === null || (list.busy && receipts.length === 0) ? "Ачаалж байна…" : searching ? "Ийм орлого олдсонгүй." : "Орлого алга."}
       />
-      {open && (
-        <Dialog title={`${open.number} · ${nameOf(open.locationId)}`} onClose={() => setExpanded(null)} width={openHasCargo ? 860 : 680}>
-          {open.note && <p style={{ margin: "0 0 12px", color: C.muted }}>{open.note}</p>}
-          {open.cargoCostMnt > 0 && (
-            <p style={{ margin: "0 0 12px", color: C.muted }}>
-              Карго зардал: <strong style={{ color: C.text }}>{formatMnt(open.cargoCostMnt)}</strong>
-            </p>
-          )}
-          <Table
-            cols={[
-              { key: "name", label: "Бараа" },
-              { key: "qty", label: "Тоо", align: "right", width: 80 },
-              { key: "unitCost", label: "Нэгж өртөг", align: "right", width: 120 },
-              ...(openHasCargo
-                ? [
-                    { key: "cargo", label: "Карго", align: "right", width: 120 },
-                    { key: "landed", label: "Бүрэн өртөг", align: "right", width: 130 },
-                  ]
-                : []),
-              { key: "sum", label: "Дүн", align: "right", width: 130 },
-            ]}
-            rows={open.lines.map((l) => {
-              const landed = landedUnitCost(l.unitCost, l.cargoUnitCost);
-              return {
-                key: l.id ?? l.variantId,
-                name: nameFor(l.variantId),
-                qty: l.qty,
-                unitCost: formatMnt(l.unitCost),
-                cargo: Number(l.cargoUnitCost) > 0 ? formatMntCents(l.cargoUnitCost) : "—",
-                landed: formatMntCents(landed),
-                // With cargo the line is worth its landed cost; without, exactly what it was.
-                sum: openHasCargo ? formatMntCents(l.qty * landed) : formatMnt(l.qty * l.unitCost),
-              };
-            })}
-            empty="—"
-          />
-        </Dialog>
-      )}
-      {creating && <NewReceipt token={token} locations={locations} suppliers={suppliers} onClose={() => setCreating(false)} onSaved={load} />}
+      {list.hasMore && <LoadMore onClick={list.loadMore} busy={list.busy} />}
+      {open && <ReceiptPanel receipt={open} cards={cards} locationName={nameOf(open.locationId)} onClose={() => setOpenId(null)} />}
+      {creating && <NewReceipt token={token} locations={locations} suppliers={suppliers} onClose={() => setCreating(false)} onSaved={list.reload} />}
       {managing && <Suppliers token={token} onClose={() => setManaging(false)} onChanged={loadSuppliers} />}
     </div>
+  );
+}
+
+/** One receipt beside the list; cargo columns only when the receipt carried cargo, as before. */
+function ReceiptPanel({ receipt, cards, locationName, onClose }) {
+  const hasCargo = receipt.lines.some((l) => Number(l.cargoUnitCost) > 0);
+  const landedOf = (l) => landedUnitCost(l.unitCost, l.cargoUnitCost);
+  const sumOf = (l) => (hasCargo ? l.qty * landedOf(l) : l.qty * l.unitCost);
+  const total = receipt.lines.reduce((s, l) => s + sumOf(l), 0);
+  const { kinds, units } = lineSummary(receipt.lines);
+  const money = hasCargo ? formatMntCents : formatMnt;
+
+  return (
+    <DocLinesPanel
+      title={`${receipt.number} · ${locationName}`}
+      subtitle={`${kinds} төрөл, ${units} ширхэг`}
+      facts={[
+        ["Огноо", formatWhen(receipt.receivedAt).date],
+        ["Нийлүүлэгч", receipt.supplier?.name ?? "Тодорхойгүй"],
+        ...(receipt.cargoCostMnt > 0 ? [["Карго зардал", formatMnt(receipt.cargoCostMnt)]] : []),
+        ...(receipt.note ? [["Тайлбар", receipt.note]] : []),
+        ...(!receipt.stockApplied ? [["Үлдэгдэл", "Энэ салбар Dayansoft дээр тул үлдэгдэлд нөлөөлөөгүй"]] : []),
+      ]}
+      lines={receipt.lines}
+      cards={cards}
+      columns={[
+        { key: "qty", label: "Тоо", render: (l) => l.qty },
+        { key: "unitCost", label: "Нэгж өртөг", render: (l) => formatMnt(l.unitCost) },
+        ...(hasCargo
+          ? [
+              { key: "cargo", label: "Карго", render: (l) => (Number(l.cargoUnitCost) > 0 ? formatMntCents(l.cargoUnitCost) : "—") },
+              { key: "landed", label: "Бүрэн өртөг", render: (l) => formatMntCents(landedOf(l)) },
+            ]
+          : []),
+        { key: "sum", label: "Дүн", render: (l) => money(sumOf(l)) },
+      ]}
+      footer={{ qty: units, sum: money(total) }}
+      onClose={onClose}
+    />
   );
 }

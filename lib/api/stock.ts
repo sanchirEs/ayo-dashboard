@@ -146,6 +146,22 @@ export interface ReceiptLine {
   cargoUnitCost?: string | number | null;
 }
 
+/** What the lists send about each product on their documents (any product, sold in store or not). */
+export interface VariantCard {
+  id: number;
+  name: string;
+  variantLabel: string;
+  sku: string;
+  barcode: string | null;
+  brand: string | null;
+  imageUrl: string | null;
+}
+
+export type VariantCards = Record<number, VariantCard>;
+
+/** Documents come 50 at a time; "Цааш үзэх" asks for the next page with `skip`. */
+export const DOC_PAGE = 50;
+
 export interface GoodsReceipt {
   id: string;
   number: string;
@@ -286,8 +302,13 @@ export const createSupplier = async (data: SupplierInput, token: string) =>
 export const updateSupplier = async (id: number, data: Partial<SupplierInput> & { active?: boolean }, token: string) =>
   (await request<{ supplier: Supplier }>("updateSupplier", `/suppliers/${id}`, token, send("PUT", data))).supplier;
 
-export const listGoodsReceipts = async (token: string, locationId?: number) =>
-  (await request<{ receipts: GoodsReceipt[] }>("listGoodsReceipts", `/goods-receipts${query({ locationId, take: 100 })}`, token)).receipts;
+/** `q` matches a product on the receipt (name, SKU, barcode), its number, supplier or note. */
+export const listGoodsReceipts = async (token: string, { locationId, q, skip }: { locationId?: number; q?: string; skip?: number } = {}) =>
+  request<{ receipts: GoodsReceipt[]; variants: VariantCards }>(
+    "listGoodsReceipts",
+    `/goods-receipts${query({ locationId, q, skip, take: DOC_PAGE })}`,
+    token,
+  );
 
 export const receiveGoods = async (
   data: {
@@ -400,8 +421,16 @@ export const approveCount = (id: string, token: string) => request<{ count?: Sto
 export const rejectCount = async (id: string, token: string) =>
   (await request<{ count: StockCount }>("rejectCount", `/counts/${id}/reject`, token, send("POST"))).count;
 
-export const listAdjustments = async (token: string, locationId?: number) =>
-  (await request<{ adjustments: Adjustment[] }>("listAdjustments", `/adjustments${query({ locationId, take: 100 })}`, token)).adjustments;
+/** `q` matches a product on the adjustment or its note. */
+export const listAdjustments = async (
+  token: string,
+  { locationId, reason, q, skip }: { locationId?: number; reason?: AdjustmentReason; q?: string; skip?: number } = {},
+) =>
+  request<{ adjustments: Adjustment[]; variants: VariantCards }>(
+    "listAdjustments",
+    `/adjustments${query({ locationId, reason, q, skip, take: DOC_PAGE })}`,
+    token,
+  );
 
 export const createAdjustment = async (
   data: { locationId: number; reason: AdjustmentReason; note?: string; lines: { variantId: number; qty: number }[] },

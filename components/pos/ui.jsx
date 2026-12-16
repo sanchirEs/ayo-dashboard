@@ -13,6 +13,38 @@ export { Button, C, ErrorText, Table, inputStyle, labelStyle } from "@/component
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** On open: focus [data-autofocus] or the first control; on close: hand focus back to the opener. */
+export function useModalFocus(panel) {
+  useEffect(() => {
+    const opener = document.activeElement;
+    const first = panel.current?.querySelector("[data-autofocus]") || panel.current?.querySelector(FOCUSABLE);
+    first?.focus();
+    return () => {
+      if (opener && typeof opener.focus === "function") opener.focus();
+    };
+  }, [panel]);
+}
+
+/** Escape closes; Tab and Shift+Tab wrap inside `panel`. For a modal's onKeyDown. */
+export function keepFocusInside(panel, event, onClose) {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    onClose();
+    return;
+  }
+  if (event.key !== "Tab" || !panel) return;
+  const items = [...panel.querySelectorAll(FOCUSABLE)];
+  if (items.length === 0) return;
+  const [head, tail] = [items[0], items[items.length - 1]];
+  if (event.shiftKey && document.activeElement === head) {
+    event.preventDefault();
+    tail.focus();
+  } else if (!event.shiftKey && document.activeElement === tail) {
+    event.preventDefault();
+    head.focus();
+  }
+}
+
 /**
  * A modal that behaves like one: named for screen readers, keeps Tab inside,
  * closes on Escape or a click outside, and hands focus back to whatever opened it.
@@ -21,33 +53,9 @@ export function Dialog({ title, onClose, children, width = 480 }) {
   const titleId = useId();
   const panel = useRef(null);
 
-  useEffect(() => {
-    const opener = document.activeElement;
-    const first = panel.current?.querySelector("[data-autofocus]") || panel.current?.querySelector(FOCUSABLE);
-    first?.focus();
-    return () => {
-      if (opener && typeof opener.focus === "function") opener.focus();
-    };
-  }, []);
+  useModalFocus(panel);
 
-  const onKeyDown = (event) => {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    const items = [...panel.current.querySelectorAll(FOCUSABLE)];
-    if (items.length === 0) return;
-    const [head, tail] = [items[0], items[items.length - 1]];
-    if (event.shiftKey && document.activeElement === head) {
-      event.preventDefault();
-      tail.focus();
-    } else if (!event.shiftKey && document.activeElement === tail) {
-      event.preventDefault();
-      head.focus();
-    }
-  };
+  const onKeyDown = (event) => keepFocusInside(panel.current, event, onClose);
 
   return (
     <div

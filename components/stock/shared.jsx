@@ -62,9 +62,12 @@ export function useVariantNames(ids, token) {
     if (!token || !key) return;
     const missing = key.split(",").map(Number).filter((id) => !byId[id]);
     if (missing.length === 0) return;
-    variantsByIds(missing, token)
-      .then((found) => setById((prev) => ({ ...prev, ...Object.fromEntries(found.map((v) => [v.id, v])) })))
-      .catch(() => {});
+    // The backend answers at most 100 ids a request; a long list is asked for in parts.
+    for (let i = 0; i < missing.length; i += 100) {
+      variantsByIds(missing.slice(i, i + 100), token)
+        .then((found) => setById((prev) => ({ ...prev, ...Object.fromEntries(found.map((v) => [v.id, v])) })))
+        .catch(() => {});
+    }
     // byId is deliberately not a dependency: it would refetch after every answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, token]);
