@@ -62,7 +62,7 @@ export function ProductStrip({ lines, cards, qty, limit = 3 }) {
   const shown = lines.slice(0, limit);
   const rest = lines.length - shown.length;
   return (
-    <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
+    <div style={{ display: "grid", gap: 4, minWidth: 0, maxWidth: 560, lineHeight: "20px" }}>
       {shown.map((l, i) => (
         <div key={`${l.variantId}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
           <ProductThumb card={cards[l.variantId]} size={26} />
@@ -85,8 +85,8 @@ export function When({ iso }) {
   const { date, age } = formatWhen(iso);
   return (
     <span style={{ display: "block", whiteSpace: "nowrap" }}>
-      <span style={{ display: "block", color: C.text, fontWeight: 400 }}>{date}</span>
-      <span style={{ display: "block", color: C.muted, fontSize: 12, fontWeight: 400 }}>{age}</span>
+      <span style={{ display: "block", color: C.text, fontWeight: 400, lineHeight: "20px" }}>{date}</span>
+      <span style={{ display: "block", color: C.muted, fontSize: 12, fontWeight: 400, lineHeight: "18px" }}>{age}</span>
     </span>
   );
 }

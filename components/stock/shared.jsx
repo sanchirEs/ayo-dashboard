@@ -223,12 +223,12 @@ export function VariantPicker({ token, onPick, placeholder = "Нэр, SKU эсв
               >
                 <ProductThumb card={v} size={40} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ color: C.text, fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div style={{ color: C.text, fontSize: 14, fontWeight: 500, lineHeight: "20px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {variantTitle(v)}
                   </div>
-                  <div style={{ color: C.muted, fontSize: 12 }}>{[v.brand, v.sku, v.barcode].filter(Boolean).join(" · ")}</div>
+                  <div style={{ color: C.muted, fontSize: 12, lineHeight: "18px" }}>{[v.brand, v.sku, v.barcode].filter(Boolean).join(" · ")}</div>
                 </div>
-                <div style={{ textAlign: "right", flex: "0 0 auto", fontSize: 13 }}>
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flex: "0 0 auto", fontSize: 13, lineHeight: "18px" }}>
                   {v.onHand !== undefined && (
                     <div style={{ color: v.onHand > 0 ? C.text : C.red, whiteSpace: "nowrap" }}>Үлдэгдэл: {v.onHand}</div>
                   )}
@@ -283,8 +283,8 @@ export function LinesEditor({ token, lines, onChange, withCost = false, qtyLabel
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                       <ProductThumb card={l.variant} size={36} />
                       <div style={{ minWidth: 0 }}>
-                        <div>{variantTitle(l.variant)}</div>
-                        <div style={{ color: C.muted, fontSize: 12 }}>{l.variant.sku}</div>
+                        <div style={{ lineHeight: "20px" }}>{variantTitle(l.variant)}</div>
+                        <div style={{ color: C.muted, fontSize: 12, lineHeight: "18px" }}>{l.variant.sku}</div>
                       </div>
                     </div>
                   </td>

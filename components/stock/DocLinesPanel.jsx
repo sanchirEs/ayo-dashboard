@@ -46,12 +46,12 @@ export function DocLinesPanel({ title, subtitle, facts = [], lines, cards, colum
         />
       )}
       <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, border: "none" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14, border: "none", tableLayout: "auto" }}>
           <thead>
             <tr>
-              <th style={{ ...head, textAlign: "left" }}>Бараа</th>
+              <th style={{ ...head, textAlign: "left", minWidth: 240 }}>Бараа</th>
               {columns.map((c) => (
-                <th key={c.key} style={{ ...head, textAlign: "right" }}>
+                <th key={c.key} style={{ ...head, textAlign: "right", width: "1%" }}>
                   {c.label}
                 </th>
               ))}
@@ -60,7 +60,7 @@ export function DocLinesPanel({ title, subtitle, facts = [], lines, cards, colum
           <tbody>
             {shown.map((l, i) => (
               <tr key={l.id ?? `${l.variantId}-${i}`}>
-                <td style={cell}>
+                <td style={{ ...cell, minWidth: 240 }}>
                   <ProductLine card={cards[l.variantId]} id={l.variantId} size={40} />
                 </td>
                 {columns.map((c) => (
