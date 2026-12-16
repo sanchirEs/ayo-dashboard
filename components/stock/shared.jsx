@@ -6,10 +6,12 @@
  * purpose (Remos sets html{font-size:62.5%}, which shrinks rem sizes to two thirds).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { listLocations, searchVariants, variantsByIds } from "@/lib/api/pos";
-import { Button, C, inputStyle, labelStyle } from "@/components/pos/ui";
+import { Button, C, Pill, inputStyle, labelStyle } from "@/components/pos/ui";
+import { ProductThumb } from "@/components/stock/docs";
+import { exactMatch, nextIndex } from "@/lib/stock/pickerKeys";
 
 /** The session token. It is undefined on the first render, so effects depend on it. */
 export function useToken() {
@@ -75,73 +77,166 @@ export function useVariantNames(ids, token) {
   return useCallback((id) => (byId[id] ? variantTitle(byId[id]) : `Бараа #${id}`), [byId]);
 }
 
-/** Type to search products; click a result to pick it. */
-export function VariantPicker({ token, onPick, placeholder = "Нэр, SKU эсвэл баркодоор хайх…", autoFocus }) {
+/**
+ * Type to search products, then pick with a click or ↑ ↓ Enter. A scanned barcode
+ * or a typed SKU followed by Enter picks that product at once, even before the
+ * list has shown. `locationId` shows stock there; null (a branch picker not yet
+ * used) shows a hint instead; leave it out where branches don't apply.
+ * `pickedIds` marks products already on the document.
+ */
+export function VariantPicker({ token, onPick, placeholder = "Нэр, SKU эсвэл баркодоор хайх…", autoFocus, locationId, pickedIds = [] }) {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState([]);
+  const [answer, setAnswer] = useState({ term: "", hits: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [active, setActive] = useState(-1);
+  const [open, setOpen] = useState(false);
   const latest = useRef(0);
+  const input = useRef(null);
+  const listId = useId();
+  const term = q.trim();
+  const hits = answer.term === term ? answer.hits : [];
 
-  useEffect(() => {
-    const term = q.trim();
-    if (!token || term.length < 2) {
-      setHits([]);
-      return undefined;
-    }
-    const mine = ++latest.current;
-    const timer = setTimeout(async () => {
+  const ask = useCallback(
+    async (text) => {
+      const mine = ++latest.current;
       setBusy(true);
       setError(null);
       try {
-        const found = await searchVariants(term, token);
-        if (mine === latest.current) setHits(found);
+        const found = await searchVariants(text, token, locationId);
+        if (mine === latest.current) {
+          setAnswer({ term: text, hits: found });
+          setActive(-1);
+        }
+        return found;
       } catch (e) {
         if (mine === latest.current) setError(e.message);
+        return null;
+      } finally {
+        if (mine === latest.current) setBusy(false);
       }
-      if (mine === latest.current) setBusy(false);
-    }, 250);
+    },
+    [token, locationId],
+  );
+
+  useEffect(() => {
+    if (!token || term.length < 2) {
+      latest.current += 1;
+      setBusy(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => ask(term), 250);
     return () => clearTimeout(timer);
-  }, [q, token]);
+  }, [term, token, ask]);
+
+  const pick = (v) => {
+    onPick(v);
+    setQ("");
+    setAnswer({ term: "", hits: [] });
+    setActive(-1);
+    input.current?.focus();
+  };
+
+  const onKeyDown = async (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      setActive((i) => nextIndex(i, event.key === "ArrowDown" ? 1 : -1, hits.length));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (active >= 0 && hits[active]) return pick(hits[active]);
+      if (term.length < 2) return undefined;
+      // A scanner types fast and presses Enter: ask now rather than use an older list.
+      const found = answer.term === term ? answer.hits : await ask(term);
+      const match = found && (exactMatch(found, term) ?? (found.length === 1 ? found[0] : undefined));
+      if (match) pick(match);
+      else setOpen(true);
+    } else if (event.key === "Escape" && q) {
+      // Clear the search first; a second Escape reaches the dialog and closes it.
+      event.stopPropagation();
+      setQ("");
+      setActive(-1);
+    }
+    return undefined;
+  };
+
+  const showList = open && term.length >= 2 && (hits.length > 0 || busy || error || answer.term === term);
+  const optionId = (i) => `${listId}-o${i}`;
 
   return (
     <div style={{ position: "relative" }}>
       <input
-        type="search"
+        ref={input}
+        type="text"
+        inputMode="search"
+        autoComplete="off"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={active >= 0 ? optionId(active) : undefined}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
         placeholder={placeholder}
         aria-label="Бараа хайх"
         autoFocus={autoFocus}
-        style={inputStyle}
+        style={{ ...inputStyle, fontSize: 16, padding: "12px 14px" }}
       />
-      {(hits.length > 0 || busy || error) && (
+      {locationId === null && <div style={{ fontSize: 13, color: C.muted, marginTop: 6 }}>Салбар сонговол үлдэгдэл харагдана.</div>}
+      {showList && (
         <div
+          id={listId}
+          role="listbox"
+          aria-label="Олдсон бараа"
           style={{
-            position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", marginTop: 4, maxHeight: 280, overflowY: "auto",
-            backgroundColor: "#fff", border: `1px solid ${C.line}`, borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+            position: "absolute", zIndex: 20, left: 0, right: 0, top: 50, maxHeight: 380, overflowY: "auto",
+            backgroundColor: "#fff", border: `1px solid ${C.line}`, borderRadius: 10, boxShadow: "0 12px 32px rgba(15,23,42,0.16)", padding: 4,
           }}
         >
-          {busy && <div style={{ padding: 10, color: C.muted, fontSize: 14 }}>Хайж байна…</div>}
-          {error && <div style={{ padding: 10, color: C.red, fontSize: 14 }}>{error}</div>}
-          {hits.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              onClick={() => {
-                onPick(v);
-                setQ("");
-                setHits([]);
-              }}
-              style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", background: "none", cursor: "pointer", fontSize: 14 }}
-            >
-              <div style={{ color: C.text }}>{variantTitle(v)}</div>
-              <div style={{ color: C.muted, fontSize: 12 }}>
-                {v.sku}
-                {v.barcode ? ` · ${v.barcode}` : ""}
+          {busy && hits.length === 0 && <div style={{ padding: 12, color: C.muted, fontSize: 14 }}>Хайж байна…</div>}
+          {error && <div style={{ padding: 12, color: C.red, fontSize: 14 }}>{error}</div>}
+          {!busy && !error && answer.term === term && hits.length === 0 && (
+            <div style={{ padding: 12, color: C.muted, fontSize: 14 }}>"{term}" гэсэн бараа олдсонгүй.</div>
+          )}
+          {hits.map((v, i) => {
+            const picked = pickedIds.includes(v.id);
+            return (
+              <div
+                key={v.id}
+                id={optionId(i)}
+                role="option"
+                aria-selected={i === active}
+                // Keep focus in the input so typing and arrows carry on.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(v)}
+                onMouseEnter={() => setActive(i)}
+                style={{
+                  display: "flex", alignItems: "center", gap: 12, padding: "8px 10px", minHeight: 56, borderRadius: 8, cursor: "pointer",
+                  backgroundColor: i === active ? "#eff6ff" : "transparent",
+                }}
+              >
+                <ProductThumb card={v} size={40} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ color: C.text, fontSize: 14, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {variantTitle(v)}
+                  </div>
+                  <div style={{ color: C.muted, fontSize: 12 }}>{[v.brand, v.sku, v.barcode].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div style={{ textAlign: "right", flex: "0 0 auto", fontSize: 13 }}>
+                  {v.onHand !== undefined && (
+                    <div style={{ color: v.onHand > 0 ? C.text : C.red, whiteSpace: "nowrap" }}>Үлдэгдэл: {v.onHand}</div>
+                  )}
+                  {picked && <Pill tone="green">Нэмсэн</Pill>}
+                </div>
               </div>
-            </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -157,7 +252,7 @@ const numberInput = { ...inputStyle, width: 110, textAlign: "right", padding: "7
  * Lines of a document: [{ variant, qty, unitCost? }]. `withCost` adds a unit-cost
  * column (goods in). `signedQty` lets a quantity go negative (adjustments).
  */
-export function LinesEditor({ token, lines, onChange, withCost = false, qtyLabel = "Тоо", min = 1 }) {
+export function LinesEditor({ token, lines, onChange, withCost = false, qtyLabel = "Тоо", min = 1, locationId }) {
   const add = (variant) => {
     if (lines.some((l) => l.variant.id === variant.id)) return;
     onChange([...lines, { variant, qty: min > 0 ? 1 : -1, ...(withCost ? { unitCost: 0 } : {}) }]);
@@ -167,7 +262,7 @@ export function LinesEditor({ token, lines, onChange, withCost = false, qtyLabel
 
   return (
     <div>
-      <VariantPicker token={token} onPick={add} />
+      <VariantPicker token={token} onPick={add} locationId={locationId} pickedIds={lines.map((l) => l.variant.id)} />
       <div style={{ marginTop: 12 }}>
         {lines.length === 0 ? (
           <div style={{ color: C.faint, fontSize: 14, padding: "14px 0", textAlign: "center" }}>Бараа нэмээгүй байна</div>
@@ -185,8 +280,13 @@ export function LinesEditor({ token, lines, onChange, withCost = false, qtyLabel
               {lines.map((l) => (
                 <tr key={l.variant.id}>
                   <td style={{ padding: "6px 8px", border: "none", borderBottom: `1px solid ${C.grayBg}` }}>
-                    <div>{variantTitle(l.variant)}</div>
-                    <div style={{ color: C.muted, fontSize: 12 }}>{l.variant.sku}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <ProductThumb card={l.variant} size={36} />
+                      <div style={{ minWidth: 0 }}>
+                        <div>{variantTitle(l.variant)}</div>
+                        <div style={{ color: C.muted, fontSize: 12 }}>{l.variant.sku}</div>
+                      </div>
+                    </div>
                   </td>
                   <td style={{ padding: "6px 8px", textAlign: "right", border: "none", borderBottom: `1px solid ${C.grayBg}` }}>
                     <input
