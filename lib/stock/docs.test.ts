@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardTitle, formatWhen, initials, lineSummary, matchesCard, signedTotal } from "./docs";
+import { cardTitle, formatWhen, initials, lineSummary, matchesCard, mergePage, signedTotal } from "./docs";
 
 const card = { id: 5, name: "Hera gold set", variantLabel: "50ml", sku: "HG-50", barcode: "8801", brand: "Hera", imageUrl: null };
 
@@ -50,5 +50,15 @@ describe("matchesCard", () => {
     expect(matchesCard(card, "toner")).toBe(false);
     expect(matchesCard(undefined, "x")).toBe(false);
     expect(matchesCard(undefined, "  ")).toBe(true);
+  });
+});
+
+describe("mergePage", () => {
+  it("works with a backend that sends no product cards yet", () => {
+    expect(mergePage(null, {}, { docs: [{ id: "a" }] }, 0)).toEqual({ docs: [{ id: "a" }], cards: {} });
+    expect(mergePage([{ id: "a" }], { 1: card }, { docs: [{ id: "b" }] }, 1)).toEqual({ docs: [{ id: "a" }, { id: "b" }], cards: { 1: card } });
+  });
+  it("a first page replaces, a later page appends", () => {
+    expect(mergePage([{ id: "a" }], { 1: card }, { docs: [{ id: "c" }], variants: {} }, 0)).toEqual({ docs: [{ id: "c" }], cards: {} });
   });
 });

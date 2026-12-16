@@ -52,3 +52,17 @@ export function matchesCard(card: VariantCard | undefined, text: string): boolea
   if (!card) return false;
   return [card.name, card.variantLabel, card.sku, card.barcode].some((v) => (v ?? "").toLowerCase().includes(t));
 }
+
+/**
+ * The list after a page arrives: page 0 replaces, a later page appends. A backend
+ * from before product cards sends no `variants`; the lines then show "Бараа #id".
+ */
+export function mergePage<D>(
+  docs: D[] | null,
+  cards: Record<number, VariantCard>,
+  page: { docs: D[]; variants?: Record<number, VariantCard> },
+  skip: number,
+): { docs: D[]; cards: Record<number, VariantCard> } {
+  const incoming = page.variants ?? {};
+  return skip > 0 ? { docs: [...(docs ?? []), ...page.docs], cards: { ...cards, ...incoming } } : { docs: page.docs, cards: incoming };
+}

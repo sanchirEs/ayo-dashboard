@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, C, inputStyle, keepFocusInside, labelStyle, useModalFocus } from "@/components/pos/ui";
-import { cardTitle, formatWhen, initials } from "@/lib/stock/docs";
+import { cardTitle, formatWhen, initials, mergePage } from "@/lib/stock/docs";
 
 /** The product's photo, or its initials on a grey tile when it has none (or it fails to load). */
 export function ProductThumb({ card, size = 36 }) {
@@ -253,6 +253,7 @@ export function useDocList(fetchPage, key, pageSize) {
   const [busy, setBusy] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const latest = useRef(0);
+  const cardsRef = useRef({});
   const fetchRef = useRef(fetchPage);
   fetchRef.current = fetchPage;
 
@@ -263,8 +264,10 @@ export function useDocList(fetchPage, key, pageSize) {
     try {
       const page = await fetchRef.current(skip);
       if (mine !== latest.current) return;
-      setDocs([...(skip > 0 ? current ?? [] : []), ...page.docs]);
-      setCards((prev) => (skip > 0 ? { ...prev, ...page.variants } : page.variants));
+      const next = mergePage(current, cardsRef.current, page, skip);
+      cardsRef.current = next.cards;
+      setDocs(next.docs);
+      setCards(next.cards);
       setHasMore(page.docs.length === pageSize);
     } catch (e) {
       if (mine === latest.current) setError(e.message);
